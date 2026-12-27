@@ -1,0 +1,13 @@
+MD Steps:
+1. Energy Minimization
+2. NVT Equilibrium
+3. NPT Equilibrium
+4. Production
+Production: 1 replica of 10 step 100ns production = 1000ns total
+
+Directions:
+1. Download the file into the GPU (Gemini)
+2. Run a sanity check first by changing steps in production to 5000
+3. GROMACS might be called differently
+4. Run the run.sh file of each respective folder and change back to 50,000,000 steps
+5. Run the stitch_traj.sh to stitch the trajectories into one file
