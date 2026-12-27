@@ -4,7 +4,7 @@ set -e
 GMX="gmx"
 INIT="step3_input"
 MINI="step4.0_minimization"
-NVT="step4.1_equilibration"
+NVT="step4.1_nvt"
 NPT="step4.2_npt"
 PROD_MDP="step5_production"
 PROD_STEP="step5"
