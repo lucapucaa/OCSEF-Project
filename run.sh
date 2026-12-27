@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --partition=all
-#SBATCH --job-name=dyrk1a_bandyt
+#SBATCH --job-name=usp30_bandyt
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
@@ -11,7 +11,7 @@
 set -e
 
 # 1. Absolute Path Anchor
-PROJECT_ROOT="/home/lchill/work/pproduct_analysis"
+PROJECT_ROOT="/home/lchill/work/pproduct_analysis" # Change path to downloaded root
 cd "$PROJECT_ROOT/pipeline"
 
 # ==========================================
