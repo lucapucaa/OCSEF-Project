@@ -1,4 +1,14 @@
 #!/bin/bash
+#!/bin/bash
+#SBATCH --job-name=stitch_usp30_apo
+#SBATCH --partition=cpu        # Change to your cluster's CPU/short partition name
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=8G
+#SBATCH --time=01:00:00
+#SBATCH --output=logs/stitch_%j.out
+#SBATCH --error=logs/stitch_%j.err
 set -e
 set -o pipefail
 
