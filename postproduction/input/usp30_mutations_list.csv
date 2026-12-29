@@ -1,0 +1,28 @@
+Variant_Residue,Residue_Number,Amino_Acid,Code,Type,Function
+Asn72,72,Asn,N,Missense,Catalytic oxyanion hole
+Asn75,75,Asn,N,Missense,Thumb channel bridge
+Thr76,76,Thr,T,Missense,Catalytic loop
+Cys77,77,Cys,C,Missense,Catalytic triad nucleophile
+Phe78,78,Phe,F,Missense,Cryptic pocket conformational switch
+Met79,79,Met,M,Missense,Catalytic cleft inhibitor contact
+Ile154,154,Ile,I,Missense,Switching loop cryptic pocket
+Phe157,157,Phe,F,Missense,Switching loop inhibitor pocket
+Glu159,159,Glu,E,Missense,Thumb channel bridge
+Ala162,162,Ala,A,Missense,Alpha helix cryptic pocket gate
+Ser210,210,Ser,S,Missense,Phosphorylation regulation site
+Cys234,234,Cys,C,Missense,Fingers subdomain stabilization
+Lys235,235,Lys,K,Missense,Fingers Parkin ubiquitination site
+Cys284,284,Cys,C,Missense,Fingers subdomain stabilization
+Lys289,289,Lys,K,Missense,Fingers Parkin ubiquitination site
+Lys310,310,Lys,K,Missense,Distal Ub site Parkin ubiquitination
+Leu328,328,Leu,L,Missense,Inhibitor selectivity resistance site
+Trp330,330,Trp,W,Missense,Blocking loop inhibitor groove
+Pro336,336,Pro,P,Missense,Blocking loop inhibitor groove
+Ser364,364,Ser,S,Missense,Phosphorylation regulation site
+His444,444,His,H,Missense,Blocking loop inhibitor contact
+His445,445,His,H,Missense,Proximal Ub specificity pocket
+His452,452,His,H,Missense,Catalytic triad general base
+Phe453,453,Phe,F,Missense,Blocking loop inhibitor selectivity
+Trp475,475,Trp,W,Missense,Proximal Ub specificity pocket
+Ser477,477,Ser,S,Missense,Catalytic triad specificity residue
+Tyr495,495,Tyr,Y,Missense,Palm inhibitor pocket contact
