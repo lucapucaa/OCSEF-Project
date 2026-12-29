@@ -5,3 +5,11 @@
 5. BaNDyT
 6. BN Analysis
 7. PyMol Mapping
+
+Dependencies:
+1. GROMACS at "module load Gromacs" (might need to change this)
+2. GetContacts: input path at 03_contacts.sh (line 14)
+3. BaNDyT: input path at 05_bandyt.py (line 9)
+4. Numpy, pandas, scipy, networkx, matplotlib, seaborn, mdtraj, MDAnalysis, vmd-python
+5. Recommended in a virtual environment
+6. Python interpreter

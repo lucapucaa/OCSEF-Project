@@ -8,21 +8,44 @@ RUN_ID="${3:-replica_1}"
 USE_CHAIN_B="${4:-false}"
 PARTNER_CHAIN="${5:-B}"
 
-PDB_PATH="$(realpath "../input/${RAW_PDB}")"
-TRAJ_PATH="$(realpath "../data/${RAW_XTC}")"
-OUTPUT_TSV="$(realpath "../data")/${RUN_ID}_contacts.tsv"
-GETCONTACTS_DIR="/home/lchill/work/getcontacts" # Change path to your local GetContacts installation
+INPUT_DIR="../input"
+DATA_DIR="../data"
+GETCONTACTS_DIR="/home/lchill/work/getcontacts"
 
-# Load cluster environment
-module load Python/3.9.5-GCCcore-10.3.0 2>/dev/null || true
-source ~/dyrk1a_venv/bin/activate # Change path to your local virtual environment with GetContacts dependencies
+PDB_CANDIDATE="${INPUT_DIR}/${RAW_PDB}"
+if [ -f "${DATA_DIR}/${RAW_XTC}" ]; then
+    TRAJ_CANDIDATE="${DATA_DIR}/${RAW_XTC}"
+elif [ -f "${INPUT_DIR}/${RAW_XTC}" ]; then
+    TRAJ_CANDIDATE="${INPUT_DIR}/${RAW_XTC}"
+else
+    echo "❌ Error: Trajectory '${RAW_XTC}' not found in ${DATA_DIR} or ${INPUT_DIR}"
+    exit 1
+fi
+
+if [ ! -f "$PDB_CANDIDATE" ]; then
+    echo "❌ Error: Topology PDB '${PDB_CANDIDATE}' not found"
+    exit 1
+fi
+
+mkdir -p "$DATA_DIR"
+PDB_PATH="$(realpath "$PDB_CANDIDATE")"
+TRAJ_PATH="$(realpath "$TRAJ_CANDIDATE")"
+OUTPUT_TSV="$(realpath "$DATA_DIR")/${RUN_ID}_contacts.tsv"
+
 
 SELECTION="protein and chainID A"
-if [[ "$USE_CHAIN_B" == "true" ]]; then
-    SELECTION2="protein and chainID ${PARTNER_CHAIN}"
-else
-    SELECTION2="protein and chainID A"
-fi
+case "$USE_CHAIN_B" in
+    true|TRUE|1|yes|YES)
+        SELECTION2="protein and chainID ${PARTNER_CHAIN}"
+        ;;
+    false|FALSE|0|no|NO)
+        SELECTION2="protein and chainID A"
+        ;;
+    *)
+        echo "❌ Error: USE_CHAIN_B must be true or false (received '${USE_CHAIN_B}')."
+        exit 1
+        ;;
+esac
 
 echo "=== Phase 3: GetContacts (${RUN_ID}) | ${SELECTION} vs ${SELECTION2} ==="
 

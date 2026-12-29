@@ -1,3 +1,4 @@
 1. Protein Input must be PDB
 2. Protein structure only + docked molecules and ions
 3. Input the trajectory files XTC
+4. Change the input names in runpost.sh
