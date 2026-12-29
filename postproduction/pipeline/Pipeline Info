@@ -6,6 +6,8 @@
 6. BN Analysis
 7. PyMol Mapping
 
+IMPORTANT: Change the project root in the runpost.sh file to where the "postproduction" folder is located [/home/${user}/.../postproduction] (line 15)
+
 Dependencies:
 1. GROMACS at "module load Gromacs" (might need to change this)
 2. GetContacts: input path at 03_contacts.sh (line 14)
