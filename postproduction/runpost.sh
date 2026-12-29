@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --partition=all
-#SBATCH --job-name=usp30_bandyt
+#SBATCH --job-name=usp30_post
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
@@ -125,17 +125,6 @@ python 07_pymol_network.py \
     --pdb "$RAW_PDB" \
     --threshold 0.78
 log_phase "PHASE_7_COMPLETE: 3D PyMOL PML visual script rendered and cached."
-
-
-# --- PHASE 8: Active Site Local Network Isolation ---
-echo "Running Phase 8: Active Site Network Isolation & PyMOL Generation..."
-python 08_activecon_pymol.py \
-    --run_id "$RUN_ID" \
-    --pdb "$RAW_PDB" \
-    --threshold 0.78 \
-    --ligand "$LIGAND"
-log_phase "PHASE_8_COMPLETE: Active site localized network maps built and PML written."
-
 
 if command -v deactivate &> /dev/null; then
     deactivate

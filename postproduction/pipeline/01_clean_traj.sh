@@ -2,25 +2,9 @@
 set -e
 
 # ==============================================================================
-# ENVIRONMENT RESOLUTION (Find GROMACS)
+# ENVIRONMENT RESOLUTION
 # ==============================================================================
-if ! command -v gmx &> /dev/null; then
-    CONDA_GMX="/home/lchill/miniconda3/envs/dyrk1a/bin/gmx"
-    CONDA_AVX_GMX="/home/lchill/miniconda3/envs/dyrk1a/bin.AVX2_256/gmx"
-
-    if [ -f "$CONDA_AVX_GMX" ]; then
-        export PATH="/home/lchill/miniconda3/envs/dyrk1a/bin.AVX2_256:$PATH"
-    elif [ -f "$CONDA_GMX" ]; then
-        export PATH="/home/lchill/miniconda3/envs/dyrk1a/bin:$PATH"
-    elif command -v module &> /dev/null; then
-        module load Gromacs 2>/dev/null || true
-    fi
-fi
-
-if ! command -v gmx &> /dev/null; then
-    echo "❌ Error: 'gmx' command not found. Please activate your environment."
-    exit 1
-fi
+module load Gromacs
 
 # ==============================================================================
 # PHASE 1: TRAJECTORY CLEANING (TPR MODE)
