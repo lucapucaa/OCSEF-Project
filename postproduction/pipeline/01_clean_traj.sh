@@ -14,6 +14,8 @@ RAW_TPR="$1"            # e.g., "topol.tpr" (or "md.tpr")
 RAW_XTC="$2"            # e.g., "rep_1.xtc"
 LIGAND_NAME="${3:-ATP}"  # Default ligand residue name is ATP
 RUN_ID="${4:-replica_1}" # Default run ID is replica_1
+USE_CHAIN_B="${5:-false}"
+PARTNER_CHAIN="${6:-B}"
 
 INPUT_DIR="../input"
 DATA_DIR="../data"
@@ -47,16 +49,33 @@ echo "=================================================="
 echo "🧹 Phase 1: Trajectory Boundary Cleaning (TPR Mode)"
 echo " TPR Topology : ${TPR_PATH}"
 echo " Input Traj   : ${XTC_PATH}"
-echo " Ligand Name  : ${LIGAND_NAME}"
 echo " Run ID       : ${RUN_ID}"
 echo " Output Traj  : ${CLEAN_XTC}"
 echo "=================================================="
 
-# 1. Create index group merging Group 1 (Protein) and residue name into 'Protein_Ligand'
-echo -e "1 | r ${LIGAND_NAME}\nname 17 Protein_Ligand\nq" | gmx make_ndx -f "$TPR_PATH" -o "$NDX_TEMP"
+case "$USE_CHAIN_B" in
+    true|TRUE|1|yes|YES)
+        CENTER_GROUP="Chain_A"
+        OUTPUT_GROUP="Protein_Complex"
+        echo " Partner      : chain ${PARTNER_CHAIN}"
+        echo -e "chain A\nname 17 Chain_A\nchain ${PARTNER_CHAIN}\nname 18 Chain_B\nChain_A | Chain_B\nname 19 Protein_Complex\nq" \
+            | gmx make_ndx -f "$TPR_PATH" -o "$NDX_TEMP"
+        ;;
+    false|FALSE|0|no|NO)
+        CENTER_GROUP="Chain_A"
+        OUTPUT_GROUP="Protein_Ligand"
+        echo " Ligand Name  : ${LIGAND_NAME}"
+        echo -e "chain A\nname 17 Chain_A\nr ${LIGAND_NAME}\nname 18 Ligand\nChain_A | Ligand\nname 19 Protein_Ligand\nq" \
+            | gmx make_ndx -f "$TPR_PATH" -o "$NDX_TEMP"
+        ;;
+    *)
+        echo "❌ Error: USE_CHAIN_B must be true or false (received '${USE_CHAIN_B}')."
+        exit 1
+        ;;
+esac
 
 # 2. Step 1: Remove coordinate jumps across periodic boundaries across the FULL system
-echo -e "Protein\nSystem" | gmx trjconv \
+echo -e "${CENTER_GROUP}\nSystem" | gmx trjconv \
     -s "$TPR_PATH" \
     -f "$XTC_PATH" \
     -n "$NDX_TEMP" \
@@ -64,8 +83,8 @@ echo -e "Protein\nSystem" | gmx trjconv \
     -pbc nojump \
     -center
 
-# 3. Step 2: Cluster ligand around protein and output ONLY Protein + Ligand
-echo -e "Protein\nProtein\nProtein_Ligand" | gmx trjconv \
+# 3. Step 2: Cluster the partner around chain A and output only the selected complex
+echo -e "${CENTER_GROUP}\n${CENTER_GROUP}\n${OUTPUT_GROUP}" | gmx trjconv \
     -s "$TPR_PATH" \
     -f "$TEMP_NOJUMP" \
     -n "$NDX_TEMP" \

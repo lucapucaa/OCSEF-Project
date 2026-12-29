@@ -22,6 +22,8 @@ RAW_TPR="WT_rep_1.tpr"         # Used ONLY for Phase 1 (GROMACS PBC cleaning)
 RAW_XTC="WT_rep_1.xtc"
 LIGAND="ATP"
 RUN_ID="replica_1"
+USE_CHAIN_B="true"
+PARTNER_CHAIN="B"
 
 # Dynamically name cleaned output trajectory based on RUN_ID
 CLEAN_XTC="${RUN_ID}_final.xtc"
@@ -68,7 +70,7 @@ fi
 
 # --- PHASE 1: Trajectory Boundary Cleaning ---
 echo "Starting Phase 1: Cleaning Trajectory..."
-./01_clean_traj.sh "$RAW_TPR" "$RAW_XTC" "$LIGAND" "$RUN_ID"
+./01_clean_traj.sh "$RAW_TPR" "$RAW_XTC" "$LIGAND" "$RUN_ID" "$USE_CHAIN_B" "$PARTNER_CHAIN"
 log_phase "PHASE_1_COMPLETE: GROMACS trajectory boundary unwrapping finished."
 
 
@@ -82,7 +84,7 @@ log_phase "PHASE_2_COMPLETE: Structural quality evaluations calculated."
 echo "🚀 Spawning parallel processing block..."
 
 echo "-> Phase 3 (GetContacts Fingerprinting) running in background..."
-./03_contacts.sh "$RAW_PDB" "$CLEAN_XTC" "$RUN_ID" "$LIGAND" > "${LOGS_DIR}/${RUN_ID}_phase3_stream.log" 2>&1 &
+./03_contacts.sh "$RAW_PDB" "$CLEAN_XTC" "$RUN_ID" "$LIGAND" "$USE_CHAIN_B" "$PARTNER_CHAIN" > "${LOGS_DIR}/${RUN_ID}_phase3_stream.log" 2>&1 &
 PID_PHASE3=$!
 
 echo "-> Phase 4 (Per-Residue Energy Mapping) running in background..."
