@@ -11,11 +11,11 @@ PARTNER_CHAIN="${5:-B}"
 PDB_PATH="$(realpath "../input/${RAW_PDB}")"
 TRAJ_PATH="$(realpath "../data/${RAW_XTC}")"
 OUTPUT_TSV="$(realpath "../data")/${RUN_ID}_contacts.tsv"
-GETCONTACTS_DIR="/home/lchill/work/getcontacts"
+GETCONTACTS_DIR="/home/lchill/work/getcontacts" # Change path to your local GetContacts installation
 
 # Load cluster environment
 module load Python/3.9.5-GCCcore-10.3.0 2>/dev/null || true
-source ~/dyrk1a_venv/bin/activate
+source ~/dyrk1a_venv/bin/activate # Change path to your local virtual environment with GetContacts dependencies
 
 SELECTION="protein and chainID A"
 if [[ "$USE_CHAIN_B" == "true" ]]; then
