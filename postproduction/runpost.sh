@@ -9,6 +9,7 @@
 #SBATCH --output=logs/slurm_%j.log
 
 set -e
+set -o pipefail
 
 # 1. Absolute Path Anchor
 PROJECT_ROOT="/home/lchill/work/pproduct_analysis" # Change path to downloaded root
@@ -17,11 +18,10 @@ cd "$PROJECT_ROOT/pipeline"
 # ==========================================
 # ⚙️ SYSTEM VARIABLES
 # ==========================================
-RAW_PDB="7o7k_ATP.pdb"      # Used for Phases 2, 3, 4, 6, 7, 8
-RAW_TPR="WT_rep_1.tpr"         # Used ONLY for Phase 1 (GROMACS PBC cleaning)
-RAW_XTC="WT_rep_1.xtc"
-LIGAND="ATP"
-RUN_ID="replica_1"
+RAW_PDB="USP30_apo.pdb"      # Used for Phases 2, 3, 4, 6, 7, 8
+RAW_TPR="WT_apo_1.tpr"      # Used ONLY for Phase 1 (GROMACS PBC cleaning)
+RAW_XTC="WT_apo_1.xtc"
+RUN_ID="apo_1"
 USE_CHAIN_B="true"
 PARTNER_CHAIN="B"
 
@@ -58,25 +58,18 @@ trap 'failure_handler $LINENO' ERR
 log_phase "START: Initializing environments."
 
 echo "=== Loading Global Cluster Python & GROMACS Environments ==="
-if command -v module &> /dev/null; then
-    module load Python/3.9.5-GCCcore-10.3.0 2>/dev/null || true
-    module load Gromacs/2022.1-Container 2>/dev/null || true
-fi
-
-if [ -f ~/dyrk1a_venv/bin/activate ]; then
-    source ~/dyrk1a_venv/bin/activate
-fi
+module load Gromacs
 
 
 # --- PHASE 1: Trajectory Boundary Cleaning ---
 echo "Starting Phase 1: Cleaning Trajectory..."
-./01_clean_traj.sh "$RAW_TPR" "$RAW_XTC" "$LIGAND" "$RUN_ID" "$USE_CHAIN_B" "$PARTNER_CHAIN"
+./01_clean_traj.sh "$RAW_TPR" "$RAW_XTC" "$RUN_ID" "$USE_CHAIN_B" "$PARTNER_CHAIN"
 log_phase "PHASE_1_COMPLETE: GROMACS trajectory boundary unwrapping finished."
 
 
 # --- PHASE 2: Quality Metrics (RMSD, RMSF, Rg, DSSP) ---
 echo "Running Phase 2: Quality Validation..."
-./02_quality_metrics.sh "$RAW_PDB" "$CLEAN_XTC" "$LIGAND"
+./02_quality_metrics.sh "$RAW_PDB" "$CLEAN_XTC" "$USE_CHAIN_B" "$PARTNER_CHAIN"
 log_phase "PHASE_2_COMPLETE: Structural quality evaluations calculated."
 
 
@@ -84,7 +77,7 @@ log_phase "PHASE_2_COMPLETE: Structural quality evaluations calculated."
 echo "🚀 Spawning parallel processing block..."
 
 echo "-> Phase 3 (GetContacts Fingerprinting) running in background..."
-./03_contacts.sh "$RAW_PDB" "$CLEAN_XTC" "$RUN_ID" "$LIGAND" "$USE_CHAIN_B" "$PARTNER_CHAIN" > "${LOGS_DIR}/${RUN_ID}_phase3_stream.log" 2>&1 &
+./03_contacts.sh "$RAW_PDB" "$CLEAN_XTC" "$RUN_ID" "$USE_CHAIN_B" "$PARTNER_CHAIN" > "${LOGS_DIR}/${RUN_ID}_phase3_stream.log" 2>&1 &
 PID_PHASE3=$!
 
 echo "-> Phase 4 (Per-Residue Energy Mapping) running in background..."
@@ -92,7 +85,8 @@ python -u 04_perres_energy.py \
     --run_id "$RUN_ID" \
     --pdb "$RAW_PDB" \
     --xtc "$CLEAN_XTC" \
-    --ligand "$LIGAND" \
+    --use_chain_b "$USE_CHAIN_B" \
+    --partner_chain "$PARTNER_CHAIN" \
     --cutoff 12.0 \
     --cpus 16 > "${LOGS_DIR}/${RUN_ID}_phase4_stream.log" 2>&1 &
 PID_PHASE4=$!

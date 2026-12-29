@@ -12,10 +12,9 @@ module load Gromacs
 
 RAW_TPR="$1"            # e.g., "topol.tpr" (or "md.tpr")
 RAW_XTC="$2"            # e.g., "rep_1.xtc"
-LIGAND_NAME="${3:-ATP}"  # Default ligand residue name is ATP
-RUN_ID="${4:-replica_1}" # Default run ID is replica_1
-USE_CHAIN_B="${5:-false}"
-PARTNER_CHAIN="${6:-B}"
+RUN_ID="${3:-replica_1}" # Default run ID is replica_1
+USE_CHAIN_B="${4:-false}"
+PARTNER_CHAIN="${5:-B}"
 
 INPUT_DIR="../input"
 DATA_DIR="../data"
@@ -57,16 +56,26 @@ case "$USE_CHAIN_B" in
     true|TRUE|1|yes|YES)
         CENTER_GROUP="Chain_A"
         OUTPUT_GROUP="Protein_Complex"
-        echo " Partner      : chain ${PARTNER_CHAIN}"
-        echo -e "chain A\nname 17 Chain_A\nchain ${PARTNER_CHAIN}\nname 18 Chain_B\nChain_A | Chain_B\nname 19 Protein_Complex\nq" \
-            | gmx make_ndx -f "$TPR_PATH" -o "$NDX_TEMP"
+        echo "Partner      : chain ${PARTNER_CHAIN}"
+        # Create chains first, then count total groups to safely rename the last one
+        printf "chain A\nchain %s\nq\n" "$PARTNER_CHAIN" | gmx make_ndx -f "$TPR_PATH" -o "$NDX_TEMP" > /dev/null 2>&1
+        # Rename the newly created groups safely using their actual index numbers
+        IDX_B=$(grep '^\[' "$NDX_TEMP" | wc -l)
+        IDX_B=$((IDX_B - 1))
+        IDX_A=$((IDX_B - 1))
+        printf "name %d Chain_A\nname %d Chain_B\n%d | %d\nname %d Protein_Complex\nq\n" \
+            "$IDX_A" "$IDX_B" "$IDX_A" "$IDX_B" "$((IDX_B + 1))" \
+            | gmx make_ndx -f "$TPR_PATH" -n "$NDX_TEMP" -o "$NDX_TEMP"
         ;;
     false|FALSE|0|no|NO)
         CENTER_GROUP="Chain_A"
-        OUTPUT_GROUP="Protein_Ligand"
-        echo " Ligand Name  : ${LIGAND_NAME}"
-        echo -e "chain A\nname 17 Chain_A\nr ${LIGAND_NAME}\nname 18 Ligand\nChain_A | Ligand\nname 19 Protein_Ligand\nq" \
-            | gmx make_ndx -f "$TPR_PATH" -o "$NDX_TEMP"
+        OUTPUT_GROUP="Chain_A"
+        echo "Apo Chain"
+        printf "chain A\nq\n" | gmx make_ndx -f "$TPR_PATH" -o "$NDX_TEMP" > /dev/null 2>&1
+        IDX_A=$(grep '^\[' "$NDX_TEMP" | wc -l)
+        IDX_A=$((IDX_A - 1))
+        printf "name %d Chain_A\nq\n" "$IDX_A" \
+            | gmx make_ndx -f "$TPR_PATH" -n "$NDX_TEMP" -o "$NDX_TEMP"
         ;;
     *)
         echo "❌ Error: USE_CHAIN_B must be true or false (received '${USE_CHAIN_B}')."
@@ -74,7 +83,7 @@ case "$USE_CHAIN_B" in
         ;;
 esac
 
-# 2. Step 1: Remove coordinate jumps across periodic boundaries across the FULL system
+# 1. Remove coordinate jumps across periodic boundaries for the full system
 echo -e "${CENTER_GROUP}\nSystem" | gmx trjconv \
     -s "$TPR_PATH" \
     -f "$XTC_PATH" \
@@ -83,7 +92,7 @@ echo -e "${CENTER_GROUP}\nSystem" | gmx trjconv \
     -pbc nojump \
     -center
 
-# 3. Step 2: Cluster the partner around chain A and output only the selected complex
+# 2. Cluster around Chain A and write out the selected group
 echo -e "${CENTER_GROUP}\n${CENTER_GROUP}\n${OUTPUT_GROUP}" | gmx trjconv \
     -s "$TPR_PATH" \
     -f "$TEMP_NOJUMP" \

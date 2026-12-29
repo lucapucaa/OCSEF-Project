@@ -1,237 +1,105 @@
 #!/bin/bash
 set -e
+set -o pipefail
 
-# ==============================================================================
-# ENVIRONMENT RESOLUTION (Find GROMACS)
-# ==============================================================================
-if ! command -v gmx &> /dev/null; then
-    CONDA_GMX="/home/lchill/miniconda3/envs/dyrk1a/bin/gmx"
-    CONDA_AVX_GMX="/home/lchill/miniconda3/envs/dyrk1a/bin.AVX2_256/gmx"
+module load Gromacs 2>/dev/null || true
 
-    if [ -f "$CONDA_AVX_GMX" ]; then
-        export PATH="/home/lchill/miniconda3/envs/dyrk1a/bin.AVX2_256:$PATH"
-    elif [ -f "$CONDA_GMX" ]; then
-        export PATH="/home/lchill/miniconda3/envs/dyrk1a/bin:$PATH"
-    elif command -v module &> /dev/null; then
-        module load Gromacs 2>/dev/null || true
-    fi
-fi
-
-if ! command -v gmx &> /dev/null; then
-    echo "❌ Error: 'gmx' command not found. Please activate your environment."
-    exit 1
-fi
-
-# ==============================================================================
-# PATH & ARGUMENT CONFIGURATION
-# ==============================================================================
 DATA_DIR="../data"
 INPUT_DIR="../input"
 OUTPUT_DIR="../results/figures"
 
 PDB_PATH="${INPUT_DIR}/$1"
-# Note: Since $2 is already RUN_ID_final.xtc, we look for it in DATA_DIR
-TRAJ_PATH="${DATA_DIR}/$2"  
-LIGAND_NAME="${3:-ATP}"
-RUN_ID="${4:-replica_1}" # 🎯 Newly added to prevent race conditions
-
-# 🎯 Define DH-Box Residue Range here
-DH_RES="137-153"
-
-# 🎯 RACE CONDITION FIX: Unique Temporary Files & Outputs
+TRAJ_PATH="${DATA_DIR}/$2"
+USE_CHAIN_B="${3:-false}"
+PARTNER_CHAIN="${4:-B}"
+RUN_ID="${5:-replica_1}"
 NDX_TEMP="${DATA_DIR}/${RUN_ID}_temp_quality.ndx"
 
 mkdir -p "$OUTPUT_DIR"
 
-echo "=================================================="
-echo "📊 Phase 2: Structural Quality Controls & Analysis"
-echo " Run ID       : ${RUN_ID}"
-echo " Topology PDB : ${PDB_PATH}"
-echo " Trajectory   : ${TRAJ_PATH}"
-echo " Ligand Name  : ${LIGAND_NAME}"
-echo " DH-Box Range : ${DH_RES}"
-echo " Figures Dir  : ${OUTPUT_DIR}"
-echo "=================================================="
+echo "=== Phase 2: Quality Metrics (${RUN_ID}) ==="
 
-# Create index groups: 
-# 1. 'Complex' (Protein + Ligand)
-# 2. 'CA_No_DH' (C-alpha atoms excluding the DH-box)
-echo -e "1 | r ${LIGAND_NAME}\nname 14 Complex\n3 & ! r ${DH_RES}\nname 15 CA_No_DH\nq" | gmx make_ndx -f "$PDB_PATH" -o "$NDX_TEMP"
+# 1. Build Complex index group (Chain A + optional Chain B)
+if [[ "$USE_CHAIN_B" == "true" ]]; then
+    printf "chain A\nchain %s\nq\n" "$PARTNER_CHAIN" | gmx make_ndx -f "$PDB_PATH" -o "$NDX_TEMP" > /dev/null 2>&1
+    TOTAL=$(grep -c '^\[' "$NDX_TEMP")
+    IDX_A=$((TOTAL - 2))
+    IDX_B=$((TOTAL - 1))
+    printf "name %d Chain_A\nname %d Chain_B\n%d | %d\nname %d Complex\nq\n" \
+        "$IDX_A" "$IDX_B" "$IDX_A" "$IDX_B" "$TOTAL" \
+        | gmx make_ndx -f "$PDB_PATH" -n "$NDX_TEMP" -o "$NDX_TEMP" > /dev/null 2>&1
+else
+    printf "chain A\nq\n" | gmx make_ndx -f "$PDB_PATH" -o "$NDX_TEMP" > /dev/null 2>&1
+    TOTAL=$(grep -c '^\[' "$NDX_TEMP")
+    printf "name %d Complex\nq\n" "$((TOTAL - 1))" \
+        | gmx make_ndx -f "$PDB_PATH" -n "$NDX_TEMP" -o "$NDX_TEMP" > /dev/null 2>&1
+fi
 
-# 1a. Calculate Normal RMSD (Whole Protein C-alpha)
+# 2. GROMACS metrics
 echo -e "C-alpha\nC-alpha" | gmx rms -s "$PDB_PATH" -f "$TRAJ_PATH" -n "$NDX_TEMP" -o "${DATA_DIR}/${RUN_ID}_rmsd.xvg"
-
-# 1b. Calculate RMSD without DH-box (Fit & Compute on C-alpha excluding DH-box)
-echo -e "CA_No_DH\nCA_No_DH" | gmx rms -s "$PDB_PATH" -f "$TRAJ_PATH" -n "$NDX_TEMP" -o "${DATA_DIR}/${RUN_ID}_rmsd_no_dh.xvg"
-
-# 2. Calculate RMSF (Per-residue C-alpha atoms)
 echo -e "C-alpha" | gmx rmsf -s "$PDB_PATH" -f "$TRAJ_PATH" -n "$NDX_TEMP" -o "${DATA_DIR}/${RUN_ID}_rmsf_per_res.xvg" -res
-
-# 3. Calculate Radius of Gyration targeting 'Complex' index group
 echo -e "Complex" | gmx gyrate -s "$PDB_PATH" -f "$TRAJ_PATH" -n "$NDX_TEMP" -o "${DATA_DIR}/${RUN_ID}_gyrate.xvg"
 
-echo "=== Plotting Results (All Distance Metrics in Ångströms) ==="
-
-# Inline Python plotting engine
+# 3. Plotting (Å)
 python - <<EOF
 import matplotlib
-matplotlib.use('Agg')  # Headless mode
+matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import numpy as np
 import mdtraj as md
-import os
 from matplotlib.colors import ListedColormap
 
-# --- Part 1A: C-alpha RMSD Plotting (WITH DH-box) ---
-try:
-    rmsd_xvg = "${DATA_DIR}/${RUN_ID}_rmsd.xvg"
-    if os.path.exists(rmsd_xvg):
-        data_rmsd = np.loadtxt(rmsd_xvg, comments=["@", "#"])
-        time_ns = data_rmsd[:, 0] / 1000.0 if data_rmsd[:, 0].max() > 1000 else data_rmsd[:, 0]
-        rmsd_angstrom = data_rmsd[:, 1] * 10.0
-        
-        window = 10
-        rmsd_avg = np.convolve(rmsd_angstrom, np.ones(window)/window, mode='same')
-
-        plt.figure(figsize=(8, 4))
-        plt.plot(time_ns, rmsd_angstrom, color="#D81B60", alpha=0.35, linewidth=1.0, label="Raw Trajectory")
-        plt.plot(time_ns, rmsd_avg, color="#880E4F", alpha=1.0, linewidth=2.0, label="Running Average")
-
-        plt.title("RMSD: Trajectory Stability and Robustness (with DH-box)", fontsize=12, fontweight="bold")
-        plt.xlabel("Time (ns)", fontsize=10)
-        plt.ylabel("RMSD (Å)", fontsize=10)
-        plt.legend(loc="upper left", frameon=True, facecolor="white", edgecolor="none")
-        plt.grid(True, linestyle=":", alpha=0.6)
-        plt.xlim(time_ns[0], time_ns[-1])
-        plt.tight_layout()
-        plt.savefig("${OUTPUT_DIR}/${RUN_ID}_rmsd_with_dh.png", dpi=300)
-        plt.close()
-        print("✅ Saved plot: ${OUTPUT_DIR}/${RUN_ID}_rmsd_with_dh.png")
-except Exception as e:
-    print(f"❌ RMSD (With DH-Box) plotting error: {e}")
-
-# --- Part 1B: C-alpha RMSD Plotting (NO DH-box) ---
-try:
-    rmsd_no_dh_xvg = "${DATA_DIR}/${RUN_ID}_rmsd_no_dh.xvg"
-    if os.path.exists(rmsd_no_dh_xvg):
-        data_no_dh = np.loadtxt(rmsd_no_dh_xvg, comments=["@", "#"])
-        time_ns = data_no_dh[:, 0] / 1000.0 if data_no_dh[:, 0].max() > 1000 else data_no_dh[:, 0]
-        no_dh_angstrom = data_no_dh[:, 1] * 10.0
-        
-        window = 10
-        no_dh_avg = np.convolve(no_dh_angstrom, np.ones(window)/window, mode='same')
-
-        plt.figure(figsize=(8, 4))
-        plt.plot(time_ns, no_dh_angstrom, color="#1565C0", alpha=0.35, linewidth=1.0, label="Raw Trajectory")
-        plt.plot(time_ns, no_dh_avg, color="#0D47A1", alpha=1.0, linewidth=2.0, label="Running Average")
-
-        plt.title("RMSD: Trajectory Stability and Robustness", fontsize=12, fontweight="bold")
-        plt.xlabel("Time (ns)", fontsize=10)
-        plt.ylabel("RMSD (Å)", fontsize=10)
-        plt.legend(loc="upper left", frameon=True, facecolor="white", edgecolor="none")
-        plt.grid(True, linestyle=":", alpha=0.6)
-        plt.xlim(time_ns[0], time_ns[-1])
-        plt.tight_layout()
-        plt.savefig("${OUTPUT_DIR}/${RUN_ID}_rmsd_no_dh.png", dpi=300)
-        plt.close()
-        print("✅ Saved plot: ${OUTPUT_DIR}/${RUN_ID}_rmsd_no_dh.png")
-except Exception as e:
-    print(f"❌ RMSD (No DH-Box) plotting error: {e}")
-
-
-# --- Part 2: Per-Residue RMSF Plotting (Ångströms) ---
-try:
-    rmsf_xvg = "${DATA_DIR}/${RUN_ID}_rmsf_per_res.xvg"
-    if os.path.exists(rmsf_xvg):
-        data_rmsf = np.loadtxt(rmsf_xvg, comments=["@", "#"])
-        res_num = data_rmsf[:, 0]
-        rmsf_angstrom = data_rmsf[:, 1] * 10.0  # nm -> Å
-
-        plt.figure(figsize=(8, 4))
-        plt.plot(res_num, rmsf_angstrom, color="#D81B60", linewidth=1.5, label="C-alpha Fluctuation")
-
-        plt.title("Per-Residue Structural Fluctuation (RMSF)", fontsize=12, fontweight="bold")
-        plt.xlabel("Residue Number", fontsize=10)
-        plt.ylabel("RMSF (Å)", fontsize=10)
-        plt.legend(loc="upper right", frameon=True, facecolor="white", edgecolor="none")
-        plt.grid(True, linestyle=":", alpha=0.6)
-        plt.xlim(res_num[0], res_num[-1])
-        plt.tight_layout()
-        plt.savefig("${OUTPUT_DIR}/${RUN_ID}_rmsf.png", dpi=300)
-        plt.close()
-        print("✅ Saved plot: ${OUTPUT_DIR}/${RUN_ID}_rmsf.png")
-except Exception as e:
-    print(f"❌ RMSF plotting error: {e}")
-
-
-# --- Part 3: Radius of Gyration Plotting (Ångströms) ---
-try:
-    xvg_path = "${DATA_DIR}/${RUN_ID}_gyrate.xvg"
-    if os.path.exists(xvg_path):
-        data = np.loadtxt(xvg_path, comments=["@", "#"])
-        time_ns = data[:, 0] / 1000.0 if data[:, 0].max() > 1000 else data[:, 0]
-
-        # Extract only the Total Rg (column index 1)
-        rg_total = data[:, 1] * 10.0  # nm -> Å
-
-        plt.figure(figsize=(8, 4))
-        plt.plot(time_ns, rg_total, label="Total Rg", color="black", linewidth=2)
-
-        plt.title("Protein Compactness Profile (Radius of Gyration)", fontsize=12, fontweight="bold")
-        plt.xlabel("Time (ns)", fontsize=10)
-        plt.ylabel("Radius of Gyration (Å)", fontsize=10)
-        plt.legend(loc="upper right", frameon=True, facecolor="white", edgecolor="none")
-        plt.grid(True, linestyle=":", alpha=0.6)
-        plt.tight_layout()
-        plt.savefig("${OUTPUT_DIR}/${RUN_ID}_radius_of_gyration.png", dpi=300)
-        plt.close()
-        print("✅ Saved plot: ${OUTPUT_DIR}/${RUN_ID}_radius_of_gyration.png")
-except Exception as e:
-    print(f"❌ Gyration plotting error: {e}")
-
-
-# --- Part 4: MDTraj DSSP Secondary Structure Timeline ---
-try:
-    pdb_p = "${PDB_PATH}"
-    xtc_p = "${TRAJ_PATH}"
-    
-    traj = md.load(xtc_p, top=pdb_p, stride=10)
-    dssp = md.compute_dssp(traj, simplified=True)
-    
-    num_dssp = np.zeros(dssp.shape)
-    num_dssp[dssp == 'H'] = 1  
-    num_dssp[dssp == 'E'] = 2  
-    num_dssp[dssp == 'C'] = 0  
-    
-    time_axis = traj.time / 1000.0 if traj.time.max() > 1000 else traj.time
-    residues = [res.resSeq for res in traj.topology.residues if res.is_protein]
-    num_dssp = num_dssp[:, :len(residues)]
-    
-    plt.figure(figsize=(10, 5))
-    custom_cmap = ListedColormap(['#e0e0e0', '#d62728', '#1f77b4'])
-    
-    plt.imshow(num_dssp.T, aspect='auto', origin='lower', cmap=custom_cmap,
-               extent=[time_axis[0], time_axis[-1], residues[0], residues[-1]])
-    
-    plt.title("Secondary Structure Evolutionary Timeline (DSSP)", fontsize=12, fontweight="bold")
-    plt.xlabel("Time (ns)", fontsize=10)
-    plt.ylabel("Residue ID", fontsize=10)
-    
-    cbar = plt.colorbar(ticks=[0.33, 1.0, 1.66])
-    cbar.set_ticklabels(['Loop / Coil', 'Alpha-Helix', 'Beta-Sheet'])
-    cbar.ax.tick_params(labelsize=9)
-    
+def save_line(x, y, title, xlabel, ylabel, out_path, color="#D81B60", avg=False):
+    plt.figure(figsize=(8, 4))
+    if avg:
+        plt.plot(x, y, color=color, alpha=0.35, linewidth=1.0, label="Raw Trajectory")
+        plt.plot(x, np.convolve(y, np.ones(10)/10, mode='same'), color="#880E4F", linewidth=2.0, label="Running Average")
+        plt.legend(loc="upper left", frameon=True)
+    else:
+        plt.plot(x, y, color=color, linewidth=1.5)
+    plt.title(title, fontsize=12, fontweight="bold")
+    plt.xlabel(xlabel)
+    plt.ylabel(ylabel)
+    plt.grid(True, linestyle=":", alpha=0.6)
+    plt.xlim(x[0], x[-1])
     plt.tight_layout()
-    plt.savefig("${OUTPUT_DIR}/${RUN_ID}_secondary_structure_timeline.png", dpi=300)
+    plt.savefig(out_path, dpi=300)
     plt.close()
-    print("✅ Saved plot: ${OUTPUT_DIR}/${RUN_ID}_secondary_structure_timeline.png")
-    
-except Exception as e:
-    print(f"❌ DSSP Timeline processing error: {e}")
+
+# RMSD
+d = np.loadtxt("${DATA_DIR}/${RUN_ID}_rmsd.xvg", comments=["@", "#"])
+t = d[:, 0] / 1000.0 if d[:, 0].max() > 1000 else d[:, 0]
+save_line(t, d[:, 1] * 10.0, "RMSD: Trajectory Stability", "Time (ns)", "RMSD (Å)", "${OUTPUT_DIR}/${RUN_ID}_rmsd.png", avg=True)
+
+# RMSF
+d = np.loadtxt("${DATA_DIR}/${RUN_ID}_rmsf_per_res.xvg", comments=["@", "#"])
+save_line(d[:, 0], d[:, 1] * 10.0, "Per-Residue Structural Fluctuation (RMSF)", "Residue Number", "RMSF (Å)", "${OUTPUT_DIR}/${RUN_ID}_rmsf.png")
+
+# Radius of Gyration
+d = np.loadtxt("${DATA_DIR}/${RUN_ID}_gyrate.xvg", comments=["@", "#"])
+t = d[:, 0] / 1000.0 if d[:, 0].max() > 1000 else d[:, 0]
+save_line(t, d[:, 1] * 10.0, "Radius of Gyration", "Time (ns)", "Rg (Å)", "${OUTPUT_DIR}/${RUN_ID}_radius_of_gyration.png", color="black")
+
+# DSSP Secondary Structure Timeline
+traj = md.load("${TRAJ_PATH}", top="${PDB_PATH}", stride=10)
+dssp = md.compute_dssp(traj, simplified=True)
+num_dssp = np.where(dssp == 'H', 1, np.where(dssp == 'E', 2, 0))
+t_axis = traj.time / 1000.0 if traj.time.max() > 1000 else traj.time
+res = [r.resSeq for r in traj.topology.residues if r.is_protein]
+
+plt.figure(figsize=(10, 5))
+plt.imshow(num_dssp[:, :len(res)].T, aspect='auto', origin='lower',
+           cmap=ListedColormap(['#e0e0e0', '#d62728', '#1f77b4']),
+           extent=[t_axis[0], t_axis[-1], res[0], res[-1]])
+plt.title("Secondary Structure Timeline (DSSP)", fontsize=12, fontweight="bold")
+plt.xlabel("Time (ns)")
+plt.ylabel("Residue ID")
+cbar = plt.colorbar(ticks=[0.33, 1.0, 1.66])
+cbar.set_ticklabels(['Loop / Coil', 'Alpha-Helix', 'Beta-Sheet'])
+plt.tight_layout()
+plt.savefig("${OUTPUT_DIR}/${RUN_ID}_secondary_structure_timeline.png", dpi=300)
+plt.close()
 EOF
 
-# Housekeeping
 rm -f "$NDX_TEMP"
-echo "=================================================="
-echo "✅ Phase 2 Complete for ${RUN_ID}!"
-echo "=================================================="
+echo "✅ Phase 2 Complete: ${OUTPUT_DIR}/${RUN_ID}_*.png"
