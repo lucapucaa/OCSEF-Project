@@ -11,7 +11,13 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 
 
-def analyze_network_topology(run_id, pdb_file, mutations_csv=None, strong_thresh=0.70):
+def analyze_network_topology(
+    run_id,
+    pdb_file,
+    mutations_csv="../data/usp30_mutations_list.csv",
+    target_chain="A",
+    strong_thresh=0.70,
+):
     data_dir = "../data"
     output_dir = "../results/figures"
     os.makedirs(output_dir, exist_ok=True)
@@ -19,30 +25,39 @@ def analyze_network_topology(run_id, pdb_file, mutations_csv=None, strong_thresh
     edge_list_csv = os.path.join(data_dir, f"{run_id}_edge_list.csv")
     metrics_csv = os.path.join(data_dir, f"{run_id}_centrality_metrics.csv")
 
-    # 1. Optional mutation parser
+    # 1. Load USP30 functional/mutation residue numbers
     mutation_resnums = set()
     if mutations_csv and os.path.exists(mutations_csv):
         df_mut = pd.read_csv(mutations_csv, sep=None, engine='python')
-        mask = df_mut.apply(lambda col: col.astype(str).str.lower().str.contains('missense', na=False)).any(axis=1)
-        df_filt = df_mut[mask] if mask.any() else df_mut
-        for val in df_filt.values.ravel():
-            for m in re.findall(r'\d+', str(val)):
-                if 2 <= len(m) and int(m) < 2000:
-                    mutation_resnums.add(m)
+        if "Residue_Number" in df_mut.columns:
+            mutation_resnums = {str(int(x)) for x in df_mut["Residue_Number"].dropna()}
+        else:
+            mask = df_mut.apply(lambda col: col.astype(str).str.lower().str.contains('missense', na=False)).any(axis=1)
+            df_filt = df_mut[mask] if mask.any() else df_mut
+            for val in df_filt.values.ravel():
+                for m in re.findall(r'\d+', str(val)):
+                    if 2 <= len(m) and int(m) < 2000:
+                        mutation_resnums.add(m)
+        print(f"Loaded {len(mutation_resnums)} target residues for Chain {target_chain} from {mutations_csv}")
+    else:
+        print(f"⚠️ Mutation CSV not found at '{mutations_csv}'. Proceeding without highlights.")
 
     # 2. Build directed graph & translator from PDB
     u = mda.Universe(pdb_file)
-    solvent = {"SOL", "WAT", "HOH", "TIP3", "CL", "NA", "MG"}
+    solvent = {"SOL", "WAT", "HOH", "TIP3", "CL", "NA", "MG", "POT", "SOD", "CLA"}
     node_translator = {}
     G = nx.DiGraph()
 
     for res in u.residues:
         if res.resname not in solvent:
-            chain = getattr(res, 'chainID', None) or "A"
+            raw_chain = getattr(res.atoms[0], "chainID", "") or getattr(res, "segid", "") or "A"
+            chain = raw_chain.strip()[:1] or "A"
             node_name = f"{chain}:{res.resname}:{res.resnum}"
             G.add_node(node_name)
-            node_translator[str(res.resnum)] = node_name
-            node_translator[f"{res.resname}{res.resnum}"] = node_name
+            # setdefault keeps Chain A if Chain B (Ub) shares a residue number (e.g., 72, 75, 76)
+            node_translator.setdefault(str(res.resnum), node_name)
+            node_translator.setdefault(f"{res.resname}{res.resnum}", node_name)
+            node_translator[f"{chain}:{res.resname}{res.resnum}"] = node_name
 
     df_edges = pd.read_csv(edge_list_csv)
     for _, row in df_edges.iterrows():
@@ -67,12 +82,15 @@ def analyze_network_topology(run_id, pdb_file, mutations_csv=None, strong_thresh
     btw_thr = np.percentile(list(btw.values()), 90) if btw else 0.0
     pos = nx.spring_layout(G_layout, k=1.2, scale=2.5, iterations=200, seed=42, weight='weight')
 
+    def is_target_residue(node):
+        parts = node.split(":")
+        return len(parts) == 3 and parts[0] == target_chain and parts[2] in mutation_resnums
+
     # Dynamic-radius overlap relaxation
     nodes = list(G_layout.nodes())
     def node_radius(n):
-        resnum = n.split(":")[2] if n.count(":") == 2 else ""
         is_hub = w_deg.get(n, 0) >= hub_thr
-        is_mut = resnum in mutation_resnums
+        is_mut = is_target_residue(n)
         return 0.40 if (is_mut and is_hub) else (0.25 if is_hub else 0.05)
 
     radii = {n: node_radius(n) for n in nodes}
@@ -100,8 +118,7 @@ def analyze_network_topology(run_id, pdb_file, mutations_csv=None, strong_thresh
 
     for n in nodes:
         parts = n.split(":")
-        resnum = parts[2] if len(parts) == 3 else ""
-        is_mut = resnum in mutation_resnums
+        is_mut = is_target_residue(n)
         is_hub = w_deg.get(n, 0) >= hub_thr
         is_btw = btw.get(n, 0) >= btw_thr
 
@@ -127,9 +144,9 @@ def analyze_network_topology(run_id, pdb_file, mutations_csv=None, strong_thresh
                 bg_edges.append((u_n, v_n))
 
     legend = [
-        Line2D([0], [0], marker='o', color='w', label='Critical Hub + Mutation (Red)', markerfacecolor='#D32F2F', markersize=10),
+        Line2D([0], [0], marker='o', color='w', label='Critical Hub + Key USP30 Residue (Red)', markerfacecolor='#D32F2F', markersize=10),
         Line2D([0], [0], marker='o', color='w', label='Critical Hub (Blue)', markerfacecolor='#1565C0', markersize=8),
-        Line2D([0], [0], marker='o', color='w', label='Mutation (Orange)', markerfacecolor='#FF9800', markersize=5),
+        Line2D([0], [0], marker='o', color='w', label='Key USP30 Residue (Orange)', markerfacecolor='#FF9800', markersize=5),
         Line2D([0], [0], marker='o', color='w', label='Allosteric Bridge (Charcoal Border)', markerfacecolor='none', markeredgecolor='#263238', markeredgewidth=1.5, markersize=8),
         Line2D([0], [0], lw=1.8, color='#E91E63', label='Allosteric Communication Highway'),
         Line2D([0], [0], lw=1.0, color='#37474F', label='Functional Pathway'),
@@ -166,6 +183,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--run_id", required=True)
     parser.add_argument("--pdb", required=True)
-    parser.add_argument("--mutations", default=None)
+    parser.add_argument("--mutations", default="../data/usp30_mutations_list.csv")
+    parser.add_argument("--target_chain", default="A")
     args = parser.parse_args()
-    analyze_network_topology(args.run_id, args.pdb, args.mutations)
+    analyze_network_topology(args.run_id, args.pdb, args.mutations, args.target_chain)

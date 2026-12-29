@@ -22,7 +22,7 @@ RAW_PDB="USP30_apo.pdb"      # Used for Phases 2, 3, 4, 6, 7, 8
 RAW_TPR="WT_apo_1.tpr"      # Used ONLY for Phase 1 (GROMACS PBC cleaning)
 RAW_XTC="WT_apo_1.xtc"
 RUN_ID="apo_1"
-USE_CHAIN_B="true"
+USE_CHAIN_B="false"
 PARTNER_CHAIN="B"
 
 # Dynamically name cleaned output trajectory based on RUN_ID
